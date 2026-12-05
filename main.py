@@ -1,13 +1,13 @@
 """
 QR-код генератор с графическим интерфейсом
 Автор: Неуймин Матвей
-Версия: 2.4
+Версия: 3.0 (только встроенные библиотеки)
 """
 
-import qrcode
 import tkinter as tk
 from tkinter import ttk, messagebox, colorchooser
-from PIL import Image, ImageTk
+import urllib.request
+import urllib.parse
 import re
 import os
 from datetime import datetime
@@ -22,23 +22,20 @@ class QRGeneratorApp:
     def __init__(self, root):
         """Инициализация окна и всех его компонентов."""
         self.root = root
-        self.root.title("QR-код генератор v2.4")
+        self.root.title("QR-код генератор v3.0")
         self.root.geometry("1000x750")
         self.root.resizable(True, True)
         
-        # Текущие настройки цветов
-        self.fill_color = "black"
-        self.back_color = "white"
+        # Текущие настройки цветов (в формате HEX без #)
+        self.fill_color = "000000"  # Чёрный
+        self.back_color = "ffffff"  # Белый
         
         # Хранилище данных для QR
         self.last_qr_data = None
-        self.last_qr_image = None
+        self.last_qr_file = None
         
         # Создаём все элементы интерфейса
         self.create_widgets()
-        
-        # Привязываем обработчик изменения размера окна
-        self.root.bind("<Configure>", self.on_resize)
         
         # Логируем запуск приложения
         self.log_action("Приложение запущено")
@@ -145,7 +142,7 @@ class QRGeneratorApp:
         # Подсказка с расчётом размера QR в пикселях
         self.size_hint_label = tk.Label(
             style_frame, 
-            text="Размер готового QR: ≈ 290×290 px",
+            text="Размер готового QR: ≈ 300×300 px",
             fg="gray",
             font=("Arial", 9, "italic")
         )
@@ -202,7 +199,7 @@ class QRGeneratorApp:
         # Метка с информацией
         self.size_info_label = tk.Label(
             preview_frame,
-            text="Предпросмотр: фиксированный размер",
+            text="Предпросмотр: фиксированный размер 250×250",
             fg="gray",
             font=("Arial", 9)
         )
@@ -216,44 +213,11 @@ class QRGeneratorApp:
         size = int(self.size_var.get())
         self.size_label.config(text=str(size))
         
-        # Расчёт примерного размера QR в пикселях
-        # Для коротких данных (version=1): матрица 21x21 + border 4*2 = 29 модулей
-        # Размер в пикселях = 29 * box_size
-        qr_size_px = 29 * size
+        # Расчёт размера QR: box_size * 30 (примерно)
+        qr_size_px = size * 30
         self.size_hint_label.config(
             text=f"Размер готового QR: ≈ {qr_size_px}×{qr_size_px} px"
         )
-    
-    # ============================================================
-    # ОБРАБОТЧИК ИЗМЕНЕНИЯ РАЗМЕРА ОКНА
-    # ============================================================
-    def on_resize(self, event):
-        """Обработчик изменения размера окна."""
-        if event.widget == self.root and self.last_qr_image:
-            self.update_preview()
-    
-    # ============================================================
-    # ОБНОВЛЕНИЕ ПРЕДПРОСМОТРА (ФИКСИРОВАННЫЙ РАЗМЕР)
-    # ============================================================
-    def update_preview(self):
-        """Обновление предпросмотра с фиксированным размером 250x250."""
-        if self.last_qr_image is None:
-            return
-        
-        try:
-            # ФИКСИРОВАННЫЙ РАЗМЕР предпросмотра
-            preview_size = 250
-            
-            # Масштабируем с сохранением пропорций
-            img_copy = self.last_qr_image.copy()
-            img_copy.thumbnail((preview_size, preview_size), Image.Resampling.LANCZOS)
-            
-            # Конвертация в формат tkinter
-            self.tk_image = ImageTk.PhotoImage(img_copy)
-            self.preview_label.config(image=self.tk_image, text="")
-            
-        except Exception:
-            pass
     
     # ============================================================
     # ОБРАБОТКА ВЫБОРА ТИПА ДАННЫХ
@@ -299,30 +263,40 @@ class QRGeneratorApp:
         return True, "OK"
     
     # ============================================================
-    # ГЕНЕРАЦИЯ QR-КОДА
+    # ГЕНЕРАЦИЯ QR-КОДА ЧЕРЕЗ ВНЕШНИЙ API
     # ============================================================
-    def generate_qr_image(self, data, box_size=10):
-        """Создание изображения QR-кода с указанным размером."""
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=box_size,
-            border=4,
-        )
-        qr.add_data(data)
-        qr.make(fit=True)
-        
-        img = qr.make_image(
-            fill_color=self.fill_color, 
-            back_color=self.back_color
-        )
-        return img
+    def generate_qr_image(self, data, size=250, color="000000", bgcolor="ffffff"):
+        """Загрузка QR-кода с внешнего API и сохранение во временный файл."""
+        try:
+            # Кодируем данные для URL
+            encoded_data = urllib.parse.quote(data)
+            
+            # Формируем URL для API
+            url = (
+                f"https://api.qrserver.com/v1/create-qr-code/?"
+                f"data={encoded_data}&"
+                f"size={size}x{size}&"
+                f"color={color}&"
+                f"bgcolor={bgcolor}&"
+                f"margin=10"
+            )
+            
+            # Имя временного файла
+            temp_file = "temp_qr_preview.png"
+            
+            # Скачиваем изображение
+            urllib.request.urlretrieve(url, temp_file)
+            
+            return temp_file
+            
+        except Exception as e:
+            raise Exception(f"Не удалось загрузить QR-код: {e}")
     
     # ============================================================
-    # ПРЕДПРОСМОТР QR-КОДА (ФИКСИРОВАННЫЙ РАЗМЕР)
+    # ПРЕДПРОСМОТР QR-КОДА
     # ============================================================
     def preview_qr(self):
-        """Показ QR-кода в окне приложения с фиксированным размером."""
+        """Показ QR-кода в окне приложения."""
         data = self.data_entry.get("1.0", tk.END).strip()
         
         # Валидация
@@ -332,22 +306,29 @@ class QRGeneratorApp:
             return
         
         try:
-            # Генерация QR с ФИКСИРОВАННЫМ размером box_size=10
-            img = self.generate_qr_image(data, box_size=10)
-            self.last_qr_image = img
+            # Загружаем QR с фиксированным размером 250x250
+            temp_file = self.generate_qr_image(
+                data, 
+                size=250, 
+                color=self.fill_color, 
+                bgcolor=self.back_color
+            )
+            
             self.last_qr_data = data
+            self.last_qr_file = temp_file
             
-            # Обновляем предпросмотр
-            self.update_preview()
+            # Загружаем изображение в tkinter
+            self.tk_image = tk.PhotoImage(file=temp_file)
+            self.preview_label.config(image=self.tk_image, text="")
             
-            self.log_action("Создан предпросмотр QR (фиксированный размер)")
+            self.log_action("Создан предпросмотр QR")
             
         except Exception as e:
-            messagebox.showerror("Ошибка генерации", f"Не удалось создать QR:\n{e}")
-            self.log_action(f"Ошибка: {e}")
+            messagebox.showerror("Ошибка", str(e))
+            self.log_action(f"Ошибка предпросмотра: {e}")
     
     # ============================================================
-    # СОХРАНЕНИЕ QR-КОДА В ФАЙЛ (С РАЗМЕРОМ ИЗ ПОЛЗУНКА)
+    # СОХРАНЕНИЕ QR-КОДА В ФАЙЛ
     # ============================================================
     def save_qr(self):
         """Сохранение QR-кода в PNG файл с размером из ползунка."""
@@ -357,25 +338,32 @@ class QRGeneratorApp:
         
         # Получаем размер из ползунка
         box_size = self.size_var.get()
+        qr_size = box_size * 30  # Примерный расчёт
         
         try:
-            # Перегенерируем QR с нужным размером
-            img = self.generate_qr_image(self.last_qr_data, box_size=box_size)
+            # Загружаем QR с нужным размером
+            temp_file = self.generate_qr_image(
+                self.last_qr_data, 
+                size=qr_size, 
+                color=self.fill_color, 
+                bgcolor=self.back_color
+            )
             
             # Формируем имя файла с датой и временем
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             filename = f"qr_{timestamp}.png"
             
-            img.save(filename)
+            # Переименовываем временный файл в итоговый
+            os.rename(temp_file, filename)
+            
             full_path = os.path.abspath(filename)
             
             messagebox.showinfo(
                 "Успех!", 
                 f"QR-код сохранён:\n{full_path}\n\n"
-                f"Размер: {img.size[0]}×{img.size[1]} px\n"
-                f"box_size: {box_size}"
+                f"Размер: {qr_size}×{qr_size} px"
             )
-            self.log_action(f"Сохранён файл: {filename} (box_size={box_size})")
+            self.log_action(f"Сохранён файл: {filename} (размер={qr_size})")
             
         except Exception as e:
             messagebox.showerror("Ошибка сохранения", f"Не удалось сохранить:\n{e}")
@@ -387,18 +375,19 @@ class QRGeneratorApp:
     def choose_fill_color(self):
         """Открытие диалога выбора цвета QR-кода."""
         color = colorchooser.askcolor(title="Выберите цвет QR-кода")
-        if color[1]:
-            self.fill_color = color[1]
+        if color[1]:  # color[1] содержит HEX в формате #RRGGBB
+            # Убираем символ #
+            self.fill_color = color[1][1:]
             self.fill_btn.config(bg=color[1])
-            self.log_action(f"Цвет QR изменён на {color[1]}")
+            self.log_action(f"Цвет QR изменён на #{self.fill_color}")
     
     def choose_back_color(self):
         """Открытие диалога выбора цвета фона."""
         color = colorchooser.askcolor(title="Выберите цвет фона")
         if color[1]:
-            self.back_color = color[1]
+            self.back_color = color[1][1:]
             self.back_btn.config(bg=color[1])
-            self.log_action(f"Цвет фона изменён на {color[1]}")
+            self.log_action(f"Цвет фона изменён на #{self.back_color}")
     
     # ============================================================
     # ОЧИСТКА ПОЛЕЙ
@@ -407,9 +396,10 @@ class QRGeneratorApp:
         """Очистка всех полей и предпросмотра."""
         self.data_entry.delete("1.0", tk.END)
         self.preview_label.config(image="", text="QR-код появится здесь")
-        self.size_info_label.config(text="Предпросмотр: фиксированный размер")
+        self.size_info_label.config(text="Предпросмотр: фиксированный размер 250×250")
         self.last_qr_image = None
         self.last_qr_data = None
+        self.last_qr_file = None
         self.log_action("Очистка полей")
     
     # ============================================================
@@ -431,8 +421,9 @@ class QRGeneratorApp:
 def main():
     """Главная функция запуска приложения."""
     print("=" * 50)
-    print("  QR-код генератор v2.4")
+    print("  QR-код генератор v3.0")
     print("  Автор: Неуймин Матвей")
+    print("  Только встроенные библиотеки Python")
     print("=" * 50)
     
     root = tk.Tk()
